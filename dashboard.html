@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Upstox Alert Bot – Dashboard</title>
+<style>
+:root{--bg:#0f1419;--card:#18202a;--line:#2a3542;--txt:#e6edf3;--mut:#8b98a5;--g:#3fb950;--r:#f85149;--y:#d29922;--o:#db6d28}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;padding:16px 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}.wide{grid-column:1/-1}
+.kpis{display:flex;flex-wrap:wrap;gap:16px}.kpi b{display:block;font-size:20px}.kpi span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mut);font-weight:500}.pos{color:var(--g)}.neg{color:var(--r)}.tag{padding:1px 7px;border-radius:9px;font-size:12px}
+.Aplus{background:#1f6f3a}.A{background:#2d5a3a}.WATCH{background:#6b5310}.REJECT{background:#6e2622}.muted{color:var(--mut)}
+.scroll{overflow-x:auto}pre{white-space:pre-wrap;margin:0;font:inherit}
+</style></head><body>
+<header><h1>📈 Upstox Alert Bot</h1><div class="muted" id="upd">loading…</div></header>
+<main>
+<section class="card"><h2>Market</h2><pre id="mkt"></pre></section>
+<section class="card"><h2>Today's risk</h2><div class="kpis" id="risk"></div></section>
+<section class="card"><h2>Paper account</h2><div class="kpis" id="paper"></div></section>
+<section class="card wide"><h2>Top 5 today</h2><div class="scroll"><table id="top"></table></div></section>
+<section class="card wide"><h2>Signals today</h2><div class="scroll"><table id="sig"></table></div></section>
+<section class="card wide"><h2>Open tracked trades</h2><div class="scroll"><table id="pos"></table></div></section>
+<section class="card"><h2>Performance (90 days)</h2><div class="kpis" id="perf"></div></section>
+<section class="card"><h2>By strategy</h2><div class="scroll"><table id="strat"></table></div></section>
+<section class="card wide"><h2>Rejected / skipped and why</h2><div class="scroll"><table id="skip"></table></div></section>
+</main>
+<p class="muted" style="padding:0 20px 20px">Alerts only, no orders. Scores are rule-based quality ratings, not probabilities. Not investment advice.</p>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const kpi=(v,l,c="")=>`<div class="kpi"><b class="${c}">${v}</b><span>${l}</span></div>`;
+const rs=x=>x==null?"–":"₹"+Math.round(x).toLocaleString("en-IN"),cls=x=>x>0?"pos":x<0?"neg":"";
+const table=(rows,cols)=>rows.length?`<tr>${cols.map(c=>`<th>${c[0]}</th>`).join("")}</tr>`+rows.map(r=>`<tr>${cols.map(c=>`<td>${c[1](r)}</td>`).join("")}</tr>`).join(""):`<tr><td class="muted">Nothing yet</td></tr>`;
+const tag=b=>`<span class="tag ${b==="A+"?"Aplus":b}">${b}</span>`;
+fetch("data.json?"+Date.now()).then(r=>r.json()).then(d=>{
+ $("upd").textContent=`Updated ${d.updated}${d.paused?" · PAUSED":""}`;
+ $("mkt").innerHTML=d.market.text.replace(/<\/?b>/g,"");
+ const k=d.risk;$("risk").innerHTML=kpi(`${k.alerts}/${k.max_alerts}`,"intraday alerts")+kpi(`${k.sl_hits}/${k.max_sl}`,"SL hits")+kpi(rs(k.pnl_est),"est. P&L",cls(k.pnl_est))+kpi(rs(k.open_risk),"open risk");
+ const p=d.paper;$("paper").innerHTML=p?kpi(rs(p.capital),"capital")+kpi(rs(p.today_net),"today net",cls(p.today_net))+kpi(p.open,"open")+kpi(p.closed_today,"closed today"):'<span class="muted">Paper trading off</span>';
+ const sig=d.signals||[],top=sig.filter(s=>s.status==="sent"||s.status==="watchlist").sort((a,b)=>b.score-a.score).slice(0,5);
+ const sc=[["Time",s=>s.time],["Type",s=>s.kind],["Symbol",s=>esc(s.symbol)],["Setup",s=>s.setup||""],["Side",s=>s.side],["Score",s=>s.score],["Band",s=>tag(s.band)],["Entry",s=>s.entry],["SL",s=>s.sl],["Target",s=>s.target],["Status",s=>esc(s.status)]];
+ $("top").innerHTML=table(top,sc);$("sig").innerHTML=table(sig.slice().reverse(),sc);
+ $("pos").innerHTML=table(d.positions,[["#",x=>x.id],["Symbol",x=>esc(x.symbol)],["Trade",x=>esc(x.label)],["Entry",x=>x.entry],["SL",x=>x.sl],["Target",x=>x.target],["Qty",x=>x.units],["Sector",x=>esc(x.sector)],["Score",x=>x.score??"–"],["Opened",x=>String(x.opened).slice(0,16).replace("T"," ")]]);
+ const a=d.performance.all;$("perf").innerHTML=a?kpi(a.n,"trades")+kpi(a.win+"%","win ratio")+kpi(rs(a.net),"net",cls(a.net))+kpi(a.pf??"∞","profit factor")+kpi(rs(a.dd),"max drawdown","neg")+kpi(a.avg_r,"avg R"):'<span class="muted">No closed trades yet</span>';
+ const st=Object.entries(d.performance.strategy||{}).map(([n,s])=>({n,...s})).sort((x,y)=>y.n-x.n);
+ $("strat").innerHTML=table(st,[["Strategy",x=>esc(x.n)],["Trades",x=>x.n],["Win",x=>x.win+"%"],["Net",x=>`<span class="${cls(x.net)}">${rs(x.net)}</span>`],["PF",x=>x.pf??"∞"]]);
+ $("skip").innerHTML=table((d.skipped||[]).slice().reverse().map(s=>({s})),[["Reason",x=>esc(x.s)]]);
+}).catch(e=>{$("upd").textContent="No data yet – enable ENABLE_DASHBOARD=true in BOT_SETTINGS"});
+</script></body></html>
